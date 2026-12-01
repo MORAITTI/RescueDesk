@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseAppHost>true</UseAppHost>
+    <AssemblyName>RescueDesk</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RescueDesk.Core\RescueDesk.Core.csproj" />
+
+    <ProjectReference
+      Include="..\RescueDesk.Worker\RescueDesk.Worker.csproj"
+      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <Target Name="CopyWorkerFiles" AfterTargets="Build">
+    <ItemGroup>
+      <WorkerFiles Include="$(MSBuildProjectDirectory)\..\RescueDesk.Worker\bin\$(Configuration)\net8.0-windows\**\*" />
+    </ItemGroup>
+
+    <Copy
+      SourceFiles="@(WorkerFiles)"
+      DestinationFiles="@(WorkerFiles->'$(OutDir)Worker\%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

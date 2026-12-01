@@ -2,94 +2,197 @@ namespace RescueDesk.Core;
 
 public sealed class DiagnosticService
 {
-    public async Task RunAsync(
-        string scenarioId,
-        IProgress<DiagnosticResult> progress)
+public async Task RunAsync(
+    string scenarioId,
+    IProgress<DiagnosticResult> progress)
+{
+    // Перезагрузки — отдельный профильный сценарий.
+    // Не запускаем диагностику свободного места, ожидаемой
+    // перезагрузки и общий сбор всех предупреждений System.
+    if (scenarioId == "crash")
     {
-        await CheckAsync("Система и память", SystemScript, progress);
-        await CheckAsync("Свободное место", DiskScript, progress);
-        await CheckAsync("Признаки ожидаемой перезагрузки", RebootScript, progress);
+        await CheckAsync(
+            "Система и память",
+            SystemScript,
+            progress);
 
-        if (scenarioId is "network" or "report")
-        {
-            await CheckAsync("Сетевые адаптеры и IP", NetworkScript, progress);
-            await CheckAsync("Прокси", ProxyScript, progress);
-            await CheckAsync("DNS", DnsScript, progress);
-            await CheckAsync("TCP-подключение", TcpScript, progress);
-        }
+        await CheckAsync(
+            "События перезагрузок и аппаратных ошибок",
+            CrashEventsScript,
+            progress);
 
-        if (scenarioId is "slow" or "report")
-        {
-            await CheckAsync("Процессы и загрузка CPU", PerformanceScript, progress);
-            await CheckAsync("Автозагрузка", StartupScript, progress);
-        }
+        await CheckAsync(
+            "Файлы дампов",
+            DumpScript,
+            progress);
 
-        if (scenarioId is "update" or "report")
-        {
-            await CheckAsync("Службы Windows Update", UpdateServicesScript, progress);
-            await CheckAsync(
-                "События Windows Update",
-                EventScript(
-                    "Microsoft-Windows-WindowsUpdateClient/Operational",
-                    50,
-                    "1,2,3,4"),
-                progress);
-        }
-
-        if (scenarioId is "app" or "report")
-        {
-            await CheckAsync(
-                "Ошибки приложений",
-                EventScript("Application", 60, "1,2,3"),
-                progress);
-        }
-
-        if (scenarioId is "slow" or "update" or "crash" or "report")
-        {
-            await CheckAsync(
-                "Ошибки служб и системные события",
-                EventScript("System", 60, "1,2,3"),
-                progress);
-        }
-
-        if (scenarioId is "crash" or "report")
-        {
-            await CheckAsync(
-                "Неожиданные завершения работы",
-                CrashEventsScript,
-                progress);
-
-            await CheckAsync("Файлы дампов", DumpScript, progress);
-        }
+        return;
     }
 
-    private static async Task CheckAsync(
-        string name,
-        string script,
-        IProgress<DiagnosticResult> progress)
-    {
-        try
-        {
-            NativeResult result =
-                await NativeRunner.RunPowerShellAsync(script);
+    await CheckAsync(
+        "Система и память",
+        SystemScript,
+        progress);
 
-            progress.Report(new DiagnosticResult(
-                DateTimeOffset.Now,
-                name,
-                result.ExitCode == 0 ? "Данные собраны" : "Ошибка проверки",
-                string.IsNullOrWhiteSpace(result.Output)
-                    ? "Данные отсутствуют."
-                    : result.Output));
-        }
-        catch (Exception exception)
-        {
-            progress.Report(new DiagnosticResult(
-                DateTimeOffset.Now,
-                name,
-                "Ошибка проверки",
-                exception.Message));
-        }
+    await CheckAsync(
+        "Свободное место",
+        DiskScript,
+        progress);
+
+    await CheckAsync(
+        "Признаки ожидаемой перезагрузки",
+        RebootScript,
+        progress);
+
+    if (scenarioId is "network" or "report")
+    {
+        await CheckAsync(
+            "Сетевые адаптеры и IP",
+            NetworkScript,
+            progress);
+
+        await CheckAsync(
+            "Прокси",
+            ProxyScript,
+            progress);
+
+        await CheckAsync(
+            "DNS",
+            DnsScript,
+            progress);
+
+        await CheckAsync(
+            "TCP-подключение",
+            TcpScript,
+            progress);
     }
+
+    if (scenarioId is "slow" or "report")
+    {
+        await CheckAsync(
+            "Процессы и загрузка CPU",
+            PerformanceScript,
+            progress);
+
+        await CheckAsync(
+            "Автозагрузка",
+            StartupScript,
+            progress);
+    }
+
+    if (scenarioId is "update" or "report")
+    {
+        await CheckAsync(
+            "Службы Windows Update",
+            UpdateServicesScript,
+            progress);
+
+        await CheckAsync(
+            "События Windows Update",
+            EventScript(
+                "Microsoft-Windows-WindowsUpdateClient/Operational",
+                50,
+                "1,2,3,4"),
+            progress);
+    }
+
+    if (scenarioId is "app" or "report")
+    {
+        await CheckAsync(
+            "Ошибки приложений",
+            EventScript("Application", 60, "1,2,3"),
+            progress);
+    }
+
+    if (scenarioId is "slow" or "update" or "report")
+    {
+        await CheckAsync(
+            "Ошибки служб и системные события",
+            EventScript("System", 60, "1,2,3"),
+            progress);
+    }
+
+    if (scenarioId == "report")
+    {
+        await CheckAsync(
+            "События перезагрузок и аппаратных ошибок",
+            CrashEventsScript,
+            progress);
+
+        await CheckAsync(
+            "Файлы дампов",
+            DumpScript,
+            progress);
+    }
+}
+
+private static async Task CheckAsync(
+    string name,
+    string script,
+    IProgress<DiagnosticResult> progress)
+{
+    try
+    {
+        NativeResult result =
+            await NativeRunner.RunPowerShellAsync(script);
+
+        bool hasOutput =
+            !string.IsNullOrWhiteSpace(result.Output);
+
+        string status;
+        string details;
+
+        if (result.ExitCode != 0)
+        {
+            status = "Ошибка проверки";
+
+            details =
+                $"Код завершения PowerShell: {result.ExitCode}" +
+                Environment.NewLine +
+                $"Длительность: {result.DurationSeconds} с" +
+                Environment.NewLine +
+                Environment.NewLine +
+                (hasOutput
+                    ? result.Output
+                    : "PowerShell завершился с ошибкой, но не вернул текст ошибки.");
+        }
+        else if (!hasOutput)
+        {
+            status = "Проверка не вернула данные";
+
+            details =
+                "PowerShell завершился с кодом 0, но не вернул вывод." +
+                Environment.NewLine +
+                Environment.NewLine +
+                "Для этой проверки пустой вывод не является ожидаемым результатом. " +
+                "Это может указывать на ошибку запуска или выполнения сценария." +
+                Environment.NewLine +
+                Environment.NewLine +
+                "Отсутствие вывода нельзя считать подтверждением " +
+                "отсутствия событий, дампов или неисправностей.";
+        }
+        else
+        {
+            status = "Данные собраны";
+            details = result.Output;
+        }
+
+        progress.Report(new DiagnosticResult(
+            DateTimeOffset.Now,
+            name,
+            status,
+            details));
+    }
+    catch (Exception exception)
+    {
+        progress.Report(new DiagnosticResult(
+            DateTimeOffset.Now,
+            name,
+            "Ошибка проверки",
+            exception.ToString()));
+    }
+}
+
 
     private static string EventScript(
         string logName,
@@ -278,28 +381,105 @@ public sealed class DiagnosticService
         'Поиск доступных обновлений не запускается.'
         """;
 
-    private const string CrashEventsScript = """
-        try {
-            $events = @(Get-WinEvent -FilterHashtable @{
-                LogName = 'System'
-                StartTime = (Get-Date).AddDays(-30)
-                Id = @(41,1001,6008)
-            } -MaxEvents 50 -ErrorAction Stop)
+private const string CrashEventsScript = """
+    $startTime = (Get-Date).AddDays(-30)
+
+    $query = @"
+    <QueryList>
+      <Query Id="0" Path="System">
+        <Select Path="System">
+          *[System[
+            TimeCreated[timediff(@SystemTime) &lt;= 2592000000]
+            and (
+              (Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41)
+              or (Provider[@Name='EventLog'] and EventID=6008)
+              or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001)
+              or (Provider[@Name='User32'] and EventID=1074)
+              or (Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=29)
+              or Provider[@Name='Microsoft-Windows-WHEA-Logger']
+            )
+          ]]
+        </Select>
+      </Query>
+    </QueryList>
+    "@
+
+    try {
+        $events = @(
+            Get-WinEvent -FilterXml $query `
+                -MaxEvents 150 -ErrorAction Stop
+        )
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+            [pscustomobject]@{
+                PeriodStart = $startTime.ToString('o')
+                Events = @()
+                Note = (
+                    'Профильные события за последние 30 дней не найдены. ' +
+                    'Это не исключает наличие неисправности.'
+                )
+            } | ConvertTo-Json -Depth 8
+
+            return
         }
-        catch {
-            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
-                'Подходящие события за последние 30 дней не найдены.'
-                return
+
+        throw
+    }
+
+    $items = @(
+        foreach ($event in $events) {
+            $eventData = [ordered]@{}
+            $xml = [xml]$event.ToXml()
+
+            $nodes = $xml.SelectNodes(
+                "/*[local-name()='Event']" +
+                "/*[local-name()='EventData']" +
+                "/*[local-name()='Data']"
+            )
+
+            $index = 0
+
+            foreach ($node in $nodes) {
+                $name = $node.GetAttribute('Name')
+
+                if ([string]::IsNullOrWhiteSpace($name)) {
+                    $name = "Value$index"
+                }
+
+                if ($eventData.Contains($name)) {
+                    $name = "${name}_$index"
+                }
+
+                $eventData[$name] = $node.InnerText
+                $index++
             }
-            throw
+
+            [pscustomobject]@{
+                TimeCreated = $event.TimeCreated.ToString('o')
+                RecordId = $event.RecordId
+                Id = $event.Id
+                ProviderName = $event.ProviderName
+                Level = $event.LevelDisplayName
+                Message = $event.Message
+                EventData = [pscustomobject]$eventData
+            }
         }
+    )
 
-        $events |
-            Select-Object TimeCreated, Id, ProviderName, Message |
-            ConvertTo-Json -Depth 5
+    [pscustomobject]@{
+        PeriodStart = $startTime.ToString('o')
+        Count = $items.Count
+        Events = $items
+        Notes = @(
+            'Kernel-Power 41 фиксирует некорректное завершение, но не его причину.'
+            'События 41 и 6008 могут описывать один и тот же случай.'
+            'Время регистрации события при загрузке не обязательно совпадает со временем сбоя.'
+            'Отсутствие BugCheck или WHEA не исключает аппаратную или драйверную проблему.'
+        )
+    } | ConvertTo-Json -Depth 10
+    """;
 
-        'Kernel-Power 41 фиксирует некорректное завершение, но не его причину.'
-        """;
 
     private const string DumpScript = """
         $files = @()

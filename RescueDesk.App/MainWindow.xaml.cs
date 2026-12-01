@@ -143,6 +143,56 @@ public partial class MainWindow : Window
         }
 
         SetBusy(true, "Выполняется диагностика…");
+		
+		// Перед новой проверкой сохраняем предыдущие результаты на диск.
+// Затем в интерфейсе и основном отчёте оставляем только текущую проверку.
+try
+{
+    SaveReport();
+
+    if (_results.Count > 0)
+    {
+        string archiveName =
+            $"report_previous_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}";
+
+        string jsonPath = Path.Combine(
+            _sessionDirectory,
+            "report.json");
+
+        string htmlPath = Path.Combine(
+            _sessionDirectory,
+            "report.html");
+
+        if (File.Exists(jsonPath))
+        {
+            File.Copy(
+                jsonPath,
+                Path.Combine(_sessionDirectory, archiveName + ".json"));
+        }
+
+        if (File.Exists(htmlPath))
+        {
+            File.Copy(
+                htmlPath,
+                Path.Combine(_sessionDirectory, archiveName + ".html"));
+        }
+    }
+
+    _results.Clear();
+    ResultDetails.Clear();
+
+    _checkedScenarios.Clear();
+}
+catch (Exception exception)
+{
+    ShowError(
+        "Не удалось сохранить предыдущую проверку",
+        exception);
+
+    SetBusy(false);
+    return;
+}
+
 
         try
         {

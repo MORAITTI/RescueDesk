@@ -89,41 +89,80 @@ public static class NativeRunner
             output.Trim());
     }
 
-    public static Task<NativeResult> RunPowerShellAsync(string fixedScript)
+public static async Task<NativeResult> RunPowerShellAsync(
+    string fixedScript)
+{
+    if (string.IsNullOrWhiteSpace(fixedScript))
     {
-        string script = """
-            $ErrorActionPreference = 'Stop'
-            [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-            $OutputEncoding = [Console]::OutputEncoding
-            try {
-            """ + Environment.NewLine +
-            fixedScript +
-            Environment.NewLine +
-            """
-            }
-            catch {
-                [Console]::Error.WriteLine($_.Exception.Message)
-                exit 1
-            }
-            """;
-
-        string encoded = Convert.ToBase64String(
-            Encoding.Unicode.GetBytes(script));
-
-        string powershell = GetSystemExecutable(
-            @"WindowsPowerShell\v1.0\powershell.exe");
-
-        return RunAsync(
-            powershell,
-            [
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-EncodedCommand",
-                encoded
-            ],
-            Encoding.UTF8);
+        throw new ArgumentException(
+            "Диагностический сценарий пуст.",
+            nameof(fixedScript));
     }
+
+    string powershell = GetSystemExecutable(
+        @"WindowsPowerShell\v1.0\powershell.exe");
+
+    // Передаём PowerShell законченный сценарий, а не поток команд stdin.
+    // -EncodedCommand принимает Base64 от текста в UTF-16LE.
+    string wrapper =
+        """
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $OutputEncoding = [Console]::OutputEncoding
+
+        try {
+            & {
+
+        """ +
+        Environment.NewLine +
+        fixedScript +
+        Environment.NewLine +
+        """
+            }
+
+            exit 0
+        }
+        catch {
+            [Console]::Error.WriteLine($_.ToString())
+            exit 1
+        }
+        """;
+
+    string encodedCommand = Convert.ToBase64String(
+        Encoding.Unicode.GetBytes(wrapper));
+
+    // У Windows ограничена длина командной строки.
+    // Текущие диагностические сценарии помещаются в этот предел.
+    // Не допускаем непонятного отказа при дальнейшем разрастании скриптов.
+    if (encodedCommand.Length > 30000)
+    {
+        throw new InvalidOperationException(
+            "Диагностический сценарий слишком большой для " +
+            "передачи через -EncodedCommand. " +
+            "Для такого сценария требуется отдельный способ запуска.");
+    }
+
+    NativeResult result = await RunAsync(
+        powershell,
+        [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-OutputFormat",
+            "Text",
+            "-EncodedCommand",
+            encodedCommand
+        ],
+        new UTF8Encoding(false)).ConfigureAwait(false);
+
+    return new NativeResult(
+        "Windows PowerShell: фиксированный диагностический сценарий",
+        result.ExitCode,
+        result.DurationSeconds,
+        result.Output);
+}
 
     public static Encoding GetOemEncoding()
     {

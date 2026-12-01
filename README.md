@@ -1,4 +1,4 @@
-# RescueDesk 0.1.0
+# RescueDesk 0.2.0
 
 Сборка и запуск
 Откройте PowerShell в корневой папке RescueDesk.

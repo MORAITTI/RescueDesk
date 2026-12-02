@@ -19,11 +19,30 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DiagnosticResult> _results = [];
     private readonly HashSet<string> _checkedScenarios = [];
 
+	private CrashAnswer[] _crashAnswers = [];
+
 	private void RefreshSummary()
 {
     DiagnosticSummary summary = SummaryService.Build(_results);
     SummaryBox.Text = SummaryService.ToText(summary);
+
+    RefreshCrashDetails();
 }
+
+
+	private void RefreshCrashDetails()
+{
+    CrashCollection? collection = CrashScenario.GetCollection(_results);
+
+    CrashIncident[] incidents =
+        CrashScenario.BuildIncidents(collection);
+
+    CrashDetailsBox.Text = CrashScenario.ToText(
+        _crashAnswers,
+        collection,
+        incidents);
+}
+
 
 
     private readonly string _sessionDirectory;
@@ -153,7 +172,25 @@ public partial class MainWindow : Window
         {
             return;
         }
+		
+		CrashAnswer[] pendingCrashAnswers = [];
 
+if (scenario.Id == "crash")
+{
+    var questionsWindow = new CrashQuestionsWindow(_crashAnswers)
+    {
+        Owner = this
+    };
+
+    if (questionsWindow.ShowDialog() != true)
+    {
+        return;
+    }
+
+    pendingCrashAnswers = questionsWindow.Answers;
+}
+
+		
         SetBusy(true, "Выполняется диагностика…");
 		
 		// Перед новой проверкой сохраняем предыдущие результаты на диск.
@@ -208,6 +245,11 @@ catch (Exception exception)
 
         try
         {
+			
+			_crashAnswers = pendingCrashAnswers;
+			RefreshCrashDetails();
+
+			
             Log("DiagnosticStarted", scenario.Title);
 
             var progress = new Progress<DiagnosticResult>(result =>
@@ -521,58 +563,103 @@ catch (Exception exception)
         LogBox.ScrollToEnd();
     }
 
-    private void SaveReport()
+private void SaveReport()
+{
+    string jsonPath = Path.Combine(
+        _sessionDirectory,
+        "report.json");
+
+    string htmlPath = Path.Combine(
+        _sessionDirectory,
+        "report.html");
+
+    // Общая аналитическая сводка.
+    DiagnosticSummary summary = SummaryService.Build(_results);
+    string summaryText = SummaryService.ToText(summary);
+
+    // Ответы пользователя, профильные сведения и карточки перезагрузок.
+    CrashCollection? crashCollection =
+        CrashScenario.GetCollection(_results);
+
+    CrashIncident[] crashIncidents =
+        CrashScenario.BuildIncidents(crashCollection);
+
+    string crashDetailsText = CrashScenario.ToText(
+        _crashAnswers,
+        crashCollection,
+        crashIncidents);
+
+    bool includeCrashDetails =
+        _crashAnswers.Length > 0 ||
+        crashCollection is not null;
+
+    // Структура JSON-отчёта.
+    var report = new
     {
-        string jsonPath = Path.Combine(
-            _sessionDirectory,
-            "report.json");
+        Application = "RescueDesk",
+        Version = "0.2.0",
+        GeneratedAt = DateTimeOffset.Now,
+        Computer = Environment.MachineName,
+        ReportDirectory = _sessionDirectory,
 
-        string htmlPath = Path.Combine(
-            _sessionDirectory,
-            "report.html");
-
-		DiagnosticSummary summary = SummaryService.Build(_results);
-		string summaryText = SummaryService.ToText(summary);
-
-
-        var report = new
+        Notes = new[]
         {
-            Application = "RescueDesk",
-            Version = "0.2.0",
-            GeneratedAt = DateTimeOffset.Now,
-            Computer = Environment.MachineName,
-            ReportDirectory = _sessionDirectory,
-            Notes = new[]
+            "Данные собраны — не означает отсутствие неисправностей.",
+            "Команда завершена — не означает устранение исходной проблемы.",
+            "Дампы памяти не включены.",
+            "Некоторые диагностические данные могут быть недоступны без повышения прав.",
+            "Универсальный автоматический откат не предусмотрен.",
+            "Связь событий в карточках происшествий может быть предположительной."
+        },
+
+        Summary = summary,
+
+        CrashAnalysis = includeCrashDetails
+            ? new
             {
-                "Данные собраны — не означает отсутствие неисправностей.",
-                "Команда завершена — не означает устранение исходной проблемы.",
-                "Дампы памяти не включены.",
-                "Некоторые диагностические данные могут быть недоступны без повышения прав.",
-                "Универсальный автоматический откат не предусмотрен."
-            },
-			Summary = summary,
-            Results = _results.ToArray()
-        };
+                Answers = _crashAnswers,
+                Collection = crashCollection,
+                Incidents = crashIncidents
+            }
+            : null,
 
-        File.WriteAllText(
-            jsonPath,
-            JsonSerializer.Serialize(report, JsonDefaults.Options),
-            new UTF8Encoding(true));
+        Results = _results.ToArray()
+    };
 
-        var sections = new StringBuilder();
+    File.WriteAllText(
+        jsonPath,
+        JsonSerializer.Serialize(
+            report,
+            JsonDefaults.Options),
+        new UTF8Encoding(true));
 
-        foreach (DiagnosticResult result in _results)
-        {
-            sections.AppendLine(
-                "<section>" +
-                $"<h2>{Html(result.Name)}</h2>" +
-                $"<p>{Html(result.Time.ToString("dd.MM.yyyy HH:mm:ss"))} " +
-                $"— {Html(result.Status)}</p>" +
-                $"<pre>{Html(result.Details)}</pre>" +
-                "</section>");
-        }
+    // Технические разделы HTML-отчёта.
+    var sections = new StringBuilder();
 
-        string html = $$"""
+    foreach (DiagnosticResult result in _results)
+    {
+        sections.AppendLine(
+            "<section>" +
+            $"<h2>{Html(result.Name)}</h2>" +
+            $"<p>{Html(result.Time.ToString("dd.MM.yyyy HH:mm:ss"))} " +
+            $"— {Html(result.Status)}</p>" +
+            $"<pre>{Html(result.Details)}</pre>" +
+            "</section>");
+    }
+
+    // Раздел перезагрузок показывается только при наличии
+    // ответов пользователя или профильных данных.
+    string crashSectionHtml = includeCrashDetails
+        ? "<section>" +
+          "<h2>Перезагрузки: обстоятельства и происшествия</h2>" +
+          "<p>Ответы пользователя являются наблюдениями. " +
+          "Связь событий может быть предположительной. " +
+          "Настройки Windows при этой диагностике не изменяются.</p>" +
+          "<pre>" + Html(crashDetailsText) + "</pre>" +
+          "</section>"
+        : string.Empty;
+
+    string html = $$"""
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -645,7 +732,7 @@ catch (Exception exception)
 
     <p class="notice">
         Отчёт может содержать имена пользователей, локальные пути,
-        IP/MAC-адреса и тексты событий.
+        IP/MAC-адреса, ответы на вопросы и тексты событий.
     </p>
 
     <p>
@@ -667,20 +754,21 @@ catch (Exception exception)
     <pre>{{Html(summaryText)}}</pre>
 </section>
 
+{{crashSectionHtml}}
+
 {{sections}}
 </body>
 </html>
 """;
 
+    File.WriteAllText(
+        htmlPath,
+        html,
+        new UTF8Encoding(true));
 
-        File.WriteAllText(
-            htmlPath,
-            html,
-            new UTF8Encoding(true));
+    ReportPath.Text = _sessionDirectory;
+}
 
-        ReportPath.Text = _sessionDirectory;
-
-    }
 
     private static string Html(string text)
     {

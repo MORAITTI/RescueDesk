@@ -150,6 +150,39 @@
                             Background="White"
                             BorderBrush="#DBE2EC">
 
+
+
+				<TabItem Header="Сводка">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="#FFF4D9"
+                CornerRadius="8"
+                Padding="12"
+                Margin="0,0,0,12">
+            <TextBlock TextWrapping="Wrap"
+                       Foreground="#72521B"
+                       Text="Сводка основана на собранных данных. Она показывает наблюдения и ограничения, но не устанавливает причину неисправности автоматически."/>
+        </Border>
+
+        <TextBox x:Name="SummaryBox"
+                 Grid.Row="1"
+                 IsReadOnly="True"
+                 TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Disabled"
+                 FontFamily="Segoe UI"
+                 FontSize="14"
+                 Background="White"/>
+    </Grid>
+</TabItem>
+
+
+
                     <TabItem Header="Результаты">
                         <Grid Margin="10">
                             <Grid.ColumnDefinitions>

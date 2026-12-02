@@ -11,7 +11,8 @@ public sealed record DiagnosticResult(
     DateTimeOffset Time,
     string Name,
     string Status,
-    string Details);
+    string Details,
+    DiagnosticResponse? Response = null);
 
 public sealed record NativeResult(
     string Command,

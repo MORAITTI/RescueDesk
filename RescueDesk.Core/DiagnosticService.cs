@@ -28,6 +28,12 @@ public async Task RunAsync(
 
         return;
     }
+	
+	await CheckAsync(
+		"Контекст перезагрузок и настройки системы",
+		CrashScenario.CollectionScript,
+		progress,
+		checkId: "crash.context");
 
     await CheckAsync(
         "Система и память",

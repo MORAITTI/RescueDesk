@@ -19,6 +19,13 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DiagnosticResult> _results = [];
     private readonly HashSet<string> _checkedScenarios = [];
 
+	private void RefreshSummary()
+{
+    DiagnosticSummary summary = SummaryService.Build(_results);
+    SummaryBox.Text = SummaryService.ToText(summary);
+}
+
+
     private readonly string _sessionDirectory;
     private readonly string _journalPath;
 
@@ -43,6 +50,11 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(_sessionDirectory);
 
         ResultsList.ItemsSource = _results;
+		
+		_results.CollectionChanged += (_, _) => RefreshSummary();
+		RefreshSummary();
+
+		
         ScenarioList.ItemsSource = Catalog.Scenarios;
 
         ReportPath.Text = _sessionDirectory;
@@ -177,7 +189,7 @@ try
                 Path.Combine(_sessionDirectory, archiveName + ".html"));
         }
     }
-
+	
     _results.Clear();
     ResultDetails.Clear();
 
@@ -519,6 +531,10 @@ catch (Exception exception)
             _sessionDirectory,
             "report.html");
 
+		DiagnosticSummary summary = SummaryService.Build(_results);
+		string summaryText = SummaryService.ToText(summary);
+
+
         var report = new
         {
             Application = "RescueDesk",
@@ -534,6 +550,7 @@ catch (Exception exception)
                 "Некоторые диагностические данные могут быть недоступны без повышения прав.",
                 "Универсальный автоматический откат не предусмотрен."
             },
+			Summary = summary,
             Results = _results.ToArray()
         };
 
@@ -556,66 +573,105 @@ catch (Exception exception)
         }
 
         string html = $$"""
-            <!DOCTYPE html>
-            <html lang="ru">
-            <head>
-            <meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>RescueDesk — локальный отчёт</title>
-            <style>
-                body {
-                    font-family: "Segoe UI", Arial, sans-serif;
-                    background: #f3f5f9;
-                    color: #172033;
-                    max-width: 1150px;
-                    margin: 30px auto;
-                    padding: 0 20px;
-                }
-                header, section {
-                    background: white;
-                    padding: 22px;
-                    border-radius: 12px;
-                    margin-bottom: 16px;
-                    border: 1px solid #dbe2ec;
-                }
-                h1 { margin-top: 0; }
-                h2 { font-size: 20px; }
-                p { line-height: 1.6; }
-                pre {
-                    white-space: pre-wrap;
-                    overflow-wrap: anywhere;
-                    background: #f5f7fb;
-                    padding: 16px;
-                    border-radius: 8px;
-                }
-                .notice {
-                    background: #fff4d9;
-                    padding: 14px;
-                    border-radius: 8px;
-                }
-            </style>
-            </head>
-            <body>
-            <header>
-                <h1>RescueDesk 0.2 — локальный отчёт</h1>
-                <p>Компьютер: {{Html(Environment.MachineName)}}<br>
-                Создан: {{Html(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss"))}}</p>
-                <p>Отчёт хранится здесь:<br>{{Html(_sessionDirectory)}}</p>
-                <p class="notice">
-                    Отчёт может содержать имена пользователей, пути,
-                    IP/MAC-адреса и тексты событий.
-                </p>
-                <p>
-                    Сбор данных не подтверждает исправность системы.
-                    Завершение команды не подтверждает устранение проблемы.
-                    Дампы памяти не включены.
-                    Универсальный автоматический откат не предусмотрен.
-                </p>
-            </header>
-            {{sections}}
-            </body>
-            </html>
-            """;
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RescueDesk — локальный отчёт</title>
+<style>
+    body {
+        font-family: "Segoe UI", Arial, sans-serif;
+        background: #f3f5f9;
+        color: #172033;
+        max-width: 1150px;
+        margin: 30px auto;
+        padding: 0 20px;
+    }
+
+    header, section {
+        background: white;
+        padding: 22px;
+        border-radius: 12px;
+        margin-bottom: 16px;
+        border: 1px solid #dbe2ec;
+    }
+
+    h1 {
+        margin-top: 0;
+    }
+
+    h2 {
+        font-size: 20px;
+    }
+
+    p {
+        line-height: 1.6;
+    }
+
+    pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        background: #f5f7fb;
+        padding: 16px;
+        border-radius: 8px;
+        line-height: 1.55;
+    }
+
+    .notice {
+        background: #fff4d9;
+        padding: 14px;
+        border-radius: 8px;
+    }
+
+    .summary {
+        border-left: 4px solid #2563eb;
+    }
+</style>
+</head>
+<body>
+<header>
+    <h1>RescueDesk — локальный отчёт</h1>
+
+    <p>
+        Компьютер: {{Html(Environment.MachineName)}}<br>
+        Создан: {{Html(DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss"))}}
+    </p>
+
+    <p>
+        Отчёт хранится здесь:<br>
+        {{Html(_sessionDirectory)}}
+    </p>
+
+    <p class="notice">
+        Отчёт может содержать имена пользователей, локальные пути,
+        IP/MAC-адреса и тексты событий.
+    </p>
+
+    <p>
+        Сбор данных не подтверждает исправность системы.
+        Завершение команды не подтверждает устранение проблемы.
+        Дампы памяти не включены.
+        Универсальный автоматический откат не предусмотрен.
+    </p>
+</header>
+
+<section class="summary">
+    <h2>Краткая сводка</h2>
+
+    <p>
+        Выводы основаны только на собранных данных.
+        Они не устанавливают причину неисправности автоматически.
+    </p>
+
+    <pre>{{Html(summaryText)}}</pre>
+</section>
+
+{{sections}}
+</body>
+</html>
+""";
+
 
         File.WriteAllText(
             htmlPath,
@@ -623,6 +679,7 @@ catch (Exception exception)
             new UTF8Encoding(true));
 
         ReportPath.Text = _sessionDirectory;
+
     }
 
     private static string Html(string text)

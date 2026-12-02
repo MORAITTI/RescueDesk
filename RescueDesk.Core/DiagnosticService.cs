@@ -126,71 +126,30 @@ public async Task RunAsync(
     }
 }
 
+private static readonly DiagnosticExecutor Executor = new();
+
+
 private static async Task CheckAsync(
     string name,
     string script,
-    IProgress<DiagnosticResult> progress)
+    IProgress<DiagnosticResult> progress,
+    string? checkId = null,
+    CancellationToken cancellationToken = default)
 {
-    try
-    {
-        NativeResult result =
-            await NativeRunner.RunPowerShellAsync(script);
+    string effectiveCheckId = checkId ?? name;
 
-        bool hasOutput =
-            !string.IsNullOrWhiteSpace(result.Output);
+    DiagnosticResponse response = await Executor.ExecuteAsync(
+        effectiveCheckId,
+        script,
+        TimeSpan.FromSeconds(90),
+        cancellationToken);
 
-        string status;
-        string details;
-
-        if (result.ExitCode != 0)
-        {
-            status = "Ошибка проверки";
-
-            details =
-                $"Код завершения PowerShell: {result.ExitCode}" +
-                Environment.NewLine +
-                $"Длительность: {result.DurationSeconds} с" +
-                Environment.NewLine +
-                Environment.NewLine +
-                (hasOutput
-                    ? result.Output
-                    : "PowerShell завершился с ошибкой, но не вернул текст ошибки.");
-        }
-        else if (!hasOutput)
-        {
-            status = "Проверка не вернула данные";
-
-            details =
-                "PowerShell завершился с кодом 0, но не вернул вывод." +
-                Environment.NewLine +
-                Environment.NewLine +
-                "Для этой проверки пустой вывод не является ожидаемым результатом. " +
-                "Это может указывать на ошибку запуска или выполнения сценария." +
-                Environment.NewLine +
-                Environment.NewLine +
-                "Отсутствие вывода нельзя считать подтверждением " +
-                "отсутствия событий, дампов или неисправностей.";
-        }
-        else
-        {
-            status = "Данные собраны";
-            details = result.Output;
-        }
-
-        progress.Report(new DiagnosticResult(
-            DateTimeOffset.Now,
-            name,
-            status,
-            details));
-    }
-    catch (Exception exception)
-    {
-        progress.Report(new DiagnosticResult(
-            DateTimeOffset.Now,
-            name,
-            "Ошибка проверки",
-            exception.ToString()));
-    }
+    progress.Report(new DiagnosticResult(
+        response.StartedAt,
+        name,
+        DiagnosticPresentation.GetStatusText(response.Status),
+        DiagnosticPresentation.GetDetails(response),
+        response));
 }
 
 
@@ -223,20 +182,28 @@ private static async Task CheckAsync(
             """;
     }
 
-    private const string SystemScript = """
-        $os = Get-CimInstance Win32_OperatingSystem
+private const string SystemScript = """
+    $os = Get-CimInstance Win32_OperatingSystem
 
-        [pscustomobject]@{
-            Computer = $env:COMPUTERNAME
-            Windows = $os.Caption
-            Version = $os.Version
-            Build = $os.BuildNumber
-            Architecture = $os.OSArchitecture
-            LastBoot = $os.LastBootUpTime
-            TotalRAM_GB = [math]::Round($os.TotalVisibleMemorySize / 1MB, 2)
-            FreeRAM_GB = [math]::Round($os.FreePhysicalMemory / 1MB, 2)
-        } | ConvertTo-Json -Depth 4
-        """;
+    $data = [pscustomobject]@{
+        Computer = $env:COMPUTERNAME
+        Windows = $os.Caption
+        Version = $os.Version
+        Build = $os.BuildNumber
+        Architecture = $os.OSArchitecture
+        LastBoot = $os.LastBootUpTime.ToString('o')
+        TotalRAM_GB = [math]::Round(
+            $os.TotalVisibleMemorySize / 1MB,
+            2
+        )
+        FreeRAM_GB = [math]::Round(
+            $os.FreePhysicalMemory / 1MB,
+            2
+        )
+    }
+
+    New-RescueData -Status Success -Data $data
+    """;
 
     private const string DiskScript = """
         @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' |

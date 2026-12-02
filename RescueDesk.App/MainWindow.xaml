@@ -152,7 +152,7 @@
 
 
 
-				<TabItem Header="Сводка">
+<TabItem Header="Сводка">
     <Grid Margin="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -181,7 +181,33 @@
     </Grid>
 </TabItem>
 
+<TabItem Header="Перезагрузки">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
 
+        <Border Grid.Row="0"
+                Background="#FFF4D9"
+                CornerRadius="8"
+                Padding="12"
+                Margin="0,0,0,12">
+            <TextBlock TextWrapping="Wrap"
+                       Foreground="#72521B"
+                       Text="Карточки объединяют записи по маркерам загрузки Windows. Предположительные связи помечаются отдельно. Настройки системы при проверке не изменяются."/>
+        </Border>
+
+        <TextBox x:Name="CrashDetailsBox"
+                 Grid.Row="1"
+                 IsReadOnly="True"
+                 TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Disabled"
+                 FontFamily="Segoe UI"
+                 FontSize="13"/>
+    </Grid>
+</TabItem>
 
                     <TabItem Header="Результаты">
                         <Grid Margin="10">
